@@ -1,6 +1,7 @@
 import { MusicSamples } from "pm64-typegen"
 
 import { encodeToSave } from "./recordings"
+import { envelopesOf } from "./soundBank"
 
 import { ensureBridge } from "../bridge"
 import { sampleReach } from "../doc/pitchLimit"
@@ -18,7 +19,12 @@ const musicSamplesCache = new WeakMap<ArrayBuffer, MusicSamples>()
 export function musicSamples(sbn: ArrayBuffer): MusicSamples {
     let samples = musicSamplesCache.get(sbn)
     if (!samples) {
-        samples = { reach: sampleReach(sbn) }
+        const envelopes = (number: number) =>
+            envelopesOf(sbn, { bank_set: "Music", bank: number >> 4, instrument: number & 0xF, envelope: 0 })
+        samples = {
+            reach: sampleReach(sbn),
+            releases: Array.from({ length: 256 }, (_, number) => envelopes(number)?.map(({ release }) => release) ?? []),
+        }
         musicSamplesCache.set(sbn, samples)
     }
     return samples

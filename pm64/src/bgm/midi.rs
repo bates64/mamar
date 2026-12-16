@@ -217,6 +217,7 @@ impl Part<'_> {
 /// `loop start` and `loop end` start sections there, and a loop between `loop start` and `loop end` repeats forever.
 /// Each channel of each track becomes a track of its own, and tempo changes on any track change the song's tempo.
 /// Reading General MIDI, samples are chosen that reach each part's notes, by `samples`. See [general_midi_sample].
+/// Staccato parts play with envelopes whose releases fit between their notes, by `samples`. See [choose_envelopes].
 pub fn import(raw: &[u8], mapping: MidiMapping, samples: &MusicSamples) -> Result<MidiImport, Box<dyn Error>> {
     let smf = Smf::parse(raw)?;
     let mut bgm = Bgm::new();
@@ -303,6 +304,7 @@ pub fn import(raw: &[u8], mapping: MidiMapping, samples: &MusicSamples) -> Resul
         track_keys[index + 1] = Some(fitted.part.key.clone());
     }
     normalize_loudness(&mut track_list, &mut bgm.instruments);
+    choose_envelopes(&track_list, &mut bgm.instruments, samples);
     put_drums_last(&mut track_list, &mut track_keys);
     // A song that plays a sample of an aux bank loads it
     let plays_aux = |patch: &PatchAddress| patch.bank_set == BankSetIndex::Aux;
@@ -768,6 +770,87 @@ fn normalize_loudness(track_list: &mut TrackList, instruments: &mut [Instrument]
             .collect();
     }
 }
+
+/// The most of the time until the next note that a staccato note sounds for.
+const STACCATO_FILL: f64 = 2.0 / 3.0;
+
+/// Gives each instrument that `track_list` plays mostly staccato, by [STACCATO_FILL], the longest envelope of its
+/// sample whose release fits in the usual gap between its notes, so the gaps stay silent, or else its shortest.
+/// Releases come from `samples`; without them, or for an instrument set to an envelope already, nothing changes.
+fn choose_envelopes(track_list: &TrackList, instruments: &mut [Instrument], samples: &MusicSamples) {
+    let tempos: Vec<(usize, u16)> = track_list.tracks[0]
+        .commands
+        .iter_time()
+        .filter_map(|(time, event)| match event.command {
+            Command::MasterTempo(bpm) | Command::MasterTempoFade { value: bpm, .. } => Some((time, bpm)),
+            _ => None,
+        })
+        .collect();
+    let seconds = |at: usize, ticks: usize| {
+        let bpm = tempos
+            .iter()
+            .rev()
+            .find(|(time, _)| *time <= at)
+            .map_or(DEFAULT_BPM, |(_, bpm)| *bpm);
+        ticks as f64 * 60.0 / (bpm as f64 * TICKS_PER_BEAT as f64)
+    };
+
+    // By instrument: the gaps after its staccato notes, in seconds, and how many notes it has with one after them
+    let mut articulation: BTreeMap<usize, (Vec<f64>, usize)> = BTreeMap::new();
+    for track in track_list.tracks.iter().skip(1).filter(|track| !track.is_drum_track) {
+        let mut instrument = None;
+        let mut notes = Vec::new();
+        for (time, event) in track.commands.iter_time() {
+            match event.command {
+                Command::SetTrackVoice { index } => instrument = instrument.or(Some(index as usize)),
+                Command::Note { length, .. } => notes.push((time, length as usize)),
+                _ => {}
+            }
+        }
+        let Some(instrument) = instrument else {
+            continue;
+        };
+        let onsets: BTreeSet<usize> = notes.iter().map(|(time, _)| *time).collect();
+        let (gaps, count) = articulation.entry(instrument).or_default();
+        for (time, length) in notes {
+            let Some(&next) = onsets.range(time + 1..).next() else {
+                continue;
+            };
+            *count += 1;
+            if length as f64 <= (next - time) as f64 * STACCATO_FILL {
+                gaps.push(seconds(time + length, next - time - length));
+            }
+        }
+    }
+
+    for (index, (mut gaps, count)) in articulation {
+        let Some(instrument) = instruments.get_mut(index) else {
+            continue;
+        };
+        let patch = &mut instrument.patch;
+        if gaps.len() * 2 <= count || patch.envelope != 0 || patch.bank_set != BankSetIndex::Music {
+            continue;
+        }
+        let Some(releases) = samples
+            .releases
+            .get(patch.bank as usize * 16 + patch.instrument as usize)
+        else {
+            continue;
+        };
+        gaps.sort_by(f64::total_cmp);
+        let gap = gaps[gaps.len() / 2];
+        // A patch chooses its envelope in 2 bits
+        let envelopes = || releases.iter().copied().enumerate().take(4);
+        let chosen = envelopes()
+            .filter(|(_, release)| *release <= gap)
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .or_else(|| envelopes().min_by(|(_, a), (_, b)| a.total_cmp(b)));
+        if let Some((envelope, _)) = chosen {
+            patch.envelope = envelope as u8;
+        }
+    }
+}
+
 /// Moves the drum tracks after the other tracks, before the unused ones, keeping each group in order, with their keys.
 /// The game gives tracks their voices in order, and sound effects take the last voices from the music, so drums go
 /// last, as in vanilla songs, where a drum hit cut short is hardly heard.
@@ -1956,6 +2039,33 @@ mod test {
         let raw = midi(480, vec![vec![], vec![(0, note_on(0, 60)), (1, note_off(0, 60))]]);
         let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert_eq!(notes(track(&imported, "#1").0), vec![(0, pitch_of(60), 1)]);
+    }
+
+    #[test]
+    fn staccato_parts_get_the_longest_envelope_that_fits_between_their_notes() {
+        // Beats of 48 ticks at 120 BPM, so 24 ticks are a quarter of a second
+        let part = |channel: u8, length: u32, every: u32| {
+            let mut events = vec![(0, on(channel, MidiMessage::ProgramChange { program: u7::new(24) }))];
+            for time in (0..8).map(|n| n * every) {
+                events.push((time, note_on(channel, 60)));
+                events.push((time + length, note_off(channel, 60)));
+            }
+            events
+        };
+        let raw = midi(48, vec![vec![], part(0, 12, 36), part(1, 34, 36)]);
+        let mut releases = vec![vec![]; 256];
+        releases[24] = vec![0.37, 0.23, 0.14, 0.05];
+        let samples = MusicSamples {
+            reach: vec![],
+            releases,
+        };
+
+        let imported = import(&raw, MidiMapping::PaperMario, &samples).unwrap();
+        assert_eq!(track(&imported, "#1").1.patch.envelope, 1);
+        assert_eq!(track(&imported, "#2").1.patch.envelope, 0);
+
+        let without_bank = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
+        assert_eq!(track(&without_bank, "#1").1.patch.envelope, 0);
     }
 
     #[test]

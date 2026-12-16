@@ -23,7 +23,7 @@ pub const MAX_TRACK_VOICES: u8 = 4;
 pub const MUSIC_VOICES: usize = 16;
 
 /// The tempo a song plays at until it sets one, in beats per minute (BGM_DEFAULT_BPM).
-const DEFAULT_BPM: u16 = 156;
+pub(crate) const DEFAULT_BPM: u16 = 156;
 
 /// How many drums the shared kit has. Pitches after its drums play the song's own drums.
 const KIT_DRUMS: usize = 72;

@@ -46,7 +46,7 @@ export function useReimport() {
 
         const data = new Uint8Array(await file.arrayBuffer())
         const reimported: { bgm: typeof doc.bgm, base: Uint8Array, report: Report } | string =
-            Bridge.bgm_reimport(doc.bgm, doc.importBase, data, file.name, sbn ? musicSamples(sbn) : { reach: [] })
+            Bridge.bgm_reimport(doc.bgm, doc.importBase, data, file.name, sbn ? musicSamples(sbn) : { reach: [], releases: [] })
         if (typeof reimported === "string") {
             setProblems({ title: "Couldn't reimport", lines: [reimported] })
             return null

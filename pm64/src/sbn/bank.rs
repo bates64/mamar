@@ -23,6 +23,8 @@ pub struct Envelope {
 pub struct MusicSamples {
     /// The highest MIDI key each sample's recordings play, 0 for one the sound bank doesn't have.
     pub reach: Vec<u8>,
+    /// Each sample's envelopes' [releases](Envelope::release), none for one the sound bank doesn't have.
+    pub releases: Vec<Vec<f64>>,
 }
 
 /// How long a video frame of the engine's is, which envelope times are multiples of, in seconds.

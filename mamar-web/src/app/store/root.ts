@@ -121,7 +121,7 @@ export function decode(
     let bgm: Bgm | string
     let importBase: Uint8Array | undefined
     if (midi) {
-        const imported: { bgm: Bgm, base: Uint8Array, warnings: string[] } | string = Bridge.midi_import(data, name ?? "", mapping, samples ?? { reach: [] })
+        const imported: { bgm: Bgm, base: Uint8Array, warnings: string[] } | string = Bridge.midi_import(data, name ?? "", mapping, samples ?? { reach: [], releases: [] })
         if (typeof imported === "string") {
             throw new Error(imported)
         }
