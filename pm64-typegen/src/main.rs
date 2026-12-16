@@ -1,10 +1,10 @@
 use pm64::bgm::reimport::Report;
 use pm64::bgm::{Bgm, Releases, VoiceReport, Voices};
-use pm64::sbn::bank::Envelope;
+use pm64::sbn::bank::{Envelope, MusicSamples};
 use pm64::sbn::Sbn;
 use typescript_type_def::*;
 
-type Api = (Bgm, Sbn, Voices, Report, VoiceReport, Envelope, Releases);
+type Api = (Bgm, Sbn, Voices, Report, VoiceReport, Envelope, Releases, MusicSamples);
 
 fn main() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/pm64.d.ts");

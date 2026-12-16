@@ -17,6 +17,14 @@ pub struct Envelope {
     pub release: f64,
 }
 
+/// What a sound bank says about each sample of the music banks, by the sample's number, 16 to a bank, for MIDI import
+/// to choose how parts are played. Without a sound bank, it's empty.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TypeDef)]
+pub struct MusicSamples {
+    /// The highest MIDI key each sample's recordings play, 0 for one the sound bank doesn't have.
+    pub reach: Vec<u8>,
+}
+
 /// How long a video frame of the engine's is, which envelope times are multiples of, in seconds.
 const FRAME: f64 = 5750.0 / 1e6;
 

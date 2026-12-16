@@ -5,10 +5,10 @@ import { useCallback, useEffect, useState } from "react"
 
 import MidiImportDialog from "./MidiImportDialog"
 
-import { sampleReach } from "../doc/pitchLimit"
 import { useRoot } from "../store"
 import { isMidi, openFile, RootAction } from "../store/root"
 import { useOptionalSoundBank } from "../util/hooks/useSoundBank"
+import { musicSamples } from "../util/importMidi"
 
 /** A MIDI file waiting on how to read it, and what to do with the answer, which is null if the import is cancelled. */
 interface Asking {
@@ -33,7 +33,7 @@ export default function OpenButton() {
             }
             mapping = answer
         }
-        return openFile(file, sbn, mapping, sbn ? sampleReach(sbn) : undefined)
+        return openFile(file, sbn, mapping, sbn ? musicSamples(sbn) : undefined)
     }, [sbn])
 
     useEffect(() => {

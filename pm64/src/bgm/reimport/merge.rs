@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::error::Error;
 
 use super::*;
+use crate::sbn::bank::MusicSamples;
 
 /// A song made from a MIDI file, linked to it, with its last import.
 pub struct Imported {
@@ -13,9 +14,14 @@ pub struct Imported {
 }
 
 /// Makes a song from a MIDI file named `name`, reading its programs and drum notes as `mapping` says, with
-/// `sample_reach` as [midi::import] has it, linked to the file so that it can be reimported.
-pub fn import(raw: &[u8], name: &str, mapping: MidiMapping, sample_reach: &[u8]) -> Result<Imported, Box<dyn Error>> {
-    let midi = midi::import(raw, mapping, sample_reach)?;
+/// `samples` as [midi::import] has them, linked to the file so that it can be reimported.
+pub fn import(
+    raw: &[u8],
+    name: &str,
+    mapping: MidiMapping,
+    samples: &MusicSamples,
+) -> Result<Imported, Box<dyn Error>> {
+    let midi = midi::import(raw, mapping, samples)?;
     let mut bgm = midi.bgm;
     let track_keys = padded(midi.track_keys);
     let base = timeline(&bgm, &track_keys)?;
@@ -208,13 +214,13 @@ fn cut(mut seq: CommandSeq, spans: &[Span]) -> Vec<CommandSeq> {
 
 /// Reimports the MIDI file `raw`, named `name`, into `bgm`. `base` is the last import, if it could be kept or rebuilt;
 /// without it, every note comes from the file and only the song's settings, sections and Mamar-only tracks are kept.
-/// `sample_reach` is as [midi::import] has it.
+/// `samples` are as [midi::import] has them.
 pub fn reimport(
     bgm: &Bgm,
     base: Option<&Timeline>,
     raw: &[u8],
     name: &str,
-    sample_reach: &[u8],
+    samples: &MusicSamples,
 ) -> Result<(Bgm, Timeline, Report), Box<dyn Error>> {
     let link = bgm
         .import
@@ -232,7 +238,7 @@ pub fn reimport(
         return Ok((bgm.clone(), base, report));
     }
 
-    let new = midi::import(raw, link.mapping, sample_reach)?;
+    let new = midi::import(raw, link.mapping, samples)?;
     report.problems.extend(new.warnings.iter().cloned());
     let their_keys = padded(new.track_keys.clone());
     let theirs = timeline(&new.bgm, &their_keys)?;
@@ -818,7 +824,7 @@ mod test {
     #[test]
     fn import_links_tracks_by_name() {
         let raw = midi(&[("Lead", notes(&[(0, 60)])), ("Bass", notes(&[(0, 36)]))], &[]);
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let link = imported.bgm.import.as_ref().unwrap();
         assert_eq!(link.track_keys[0].as_deref(), Some("master"));
         assert_eq!(link.track_keys[1].as_deref(), Some("Lead"));
@@ -837,7 +843,7 @@ mod test {
             ],
             &[],
         );
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let link = imported.bgm.import.as_ref().unwrap();
         assert_eq!(link.track_keys[1].as_deref(), Some("Lead"));
         assert_eq!(link.track_keys[2].as_deref(), Some("Bass"));
@@ -855,7 +861,14 @@ mod test {
             ],
             &[],
         );
-        let (bgm, _, _) = reimport(&imported.bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (bgm, _, _) = reimport(
+            &imported.bgm,
+            Some(&imported.base),
+            &v2,
+            "song.mid",
+            &MusicSamples::default(),
+        )
+        .unwrap();
         assert_eq!(played(&bgm, "Lead"), vec![(0, 62)]);
         assert_eq!(played(&bgm, "Drums"), vec![(0, 38)]);
     }
@@ -863,7 +876,7 @@ mod test {
     #[test]
     fn unedited_song_has_an_empty_patch_and_rebuilds_its_base() {
         let raw = midi(&[("Lead", notes(&[(0, 60), (48, 62), (96, 64)]))], &[]);
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert!(
             with_patch(&imported.bgm, &imported.base)
                 .unwrap()
@@ -879,7 +892,7 @@ mod test {
     #[test]
     fn edited_song_rebuilds_its_base_after_saving() {
         let raw = midi(&[("Lead", notes(&[(0, 60), (48, 62), (96, 64)]))], &[]);
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         edit(&mut bgm, "Lead", |seq| {
             remove_note(seq, 62);
@@ -898,7 +911,7 @@ mod test {
     #[test]
     fn small_patch() {
         let raw = midi(&[("Lead", notes(&[(0, 60), (48, 62), (96, 64)]))], &[]);
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let unedited = rmp_serde::to_vec(imported.bgm.import.as_ref().unwrap()).unwrap();
         assert!(unedited.len() < 100, "{} bytes", unedited.len());
 
@@ -925,7 +938,7 @@ mod test {
     #[test]
     fn mamar_edits_survive_a_reimport() {
         let v1 = midi(&[("Lead", notes(&[(0, 60), (48, 62), (96, 64)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         edit(&mut bgm, "Lead", |seq| {
             seq.insert_after(
@@ -942,7 +955,7 @@ mod test {
 
         // The source changes a note and adds one
         let v2 = midi(&[("Lead", notes(&[(0, 60), (48, 65), (96, 64), (144, 67)]))], &[]);
-        let (bgm, _, report) = reimport(&bgm, base.as_ref(), &v2, "song.mid", &[]).unwrap();
+        let (bgm, _, report) = reimport(&bgm, base.as_ref(), &v2, "song.mid", &MusicSamples::default()).unwrap();
 
         assert_eq!(
             played(&bgm, "Lead"),
@@ -980,7 +993,9 @@ mod test {
         };
 
         // As Mamar imported songs before: instruments as they were made, and the file's pan after the instrument
-        let mut bgm = import(&lead(62), "song.mid", MidiMapping::PaperMario, &[]).unwrap().bgm;
+        let mut bgm = import(&lead(62), "song.mid", MidiMapping::PaperMario, &MusicSamples::default())
+            .unwrap()
+            .bgm;
         bgm.import.as_mut().unwrap().instruments.clear();
         for instrument in &mut bgm.instruments {
             instrument.volume = midi::INSTRUMENT_VOLUME;
@@ -988,8 +1003,10 @@ mod test {
         }
         edit(&mut bgm, "Lead", |seq| seq.insert_after(0, Command::SubTrackPan(20)));
 
-        let (bgm, _, _) = reimport(&bgm, None, &lead(64), "song.mid", &[]).unwrap();
-        let fresh = import(&lead(64), "song.mid", MidiMapping::PaperMario, &[]).unwrap().bgm;
+        let (bgm, _, _) = reimport(&bgm, None, &lead(64), "song.mid", &MusicSamples::default()).unwrap();
+        let fresh = import(&lead(64), "song.mid", MidiMapping::PaperMario, &MusicSamples::default())
+            .unwrap()
+            .bgm;
         assert_eq!(start(&fresh).0, vec![]);
         assert_ne!(
             start(&fresh).1,
@@ -1009,7 +1026,7 @@ mod test {
             midi(&[("Lead", notes(&notes_at))], &[])
         };
         let v1 = file(&|_| 72);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         edit(&mut bgm, "Lead", |seq| {
             seq.insert_after(
@@ -1023,7 +1040,7 @@ mod test {
         });
 
         let v2 = file(&|beat| 60 + (beat - 32) % 7);
-        let (_, _, report) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (_, _, report) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &MusicSamples::default()).unwrap();
         assert!(
             report.problems.iter().any(|problem| problem.starts_with("1 edit made")),
             "{:?}",
@@ -1034,7 +1051,7 @@ mod test {
     #[test]
     fn source_wins_when_both_change_a_note() {
         let v1 = midi(&[("Lead", notes(&[(0, 60), (48, 62)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         edit(&mut bgm, "Lead", |seq| {
             remove_note(seq, 62);
@@ -1052,7 +1069,7 @@ mod test {
             &[("Lead", vec![(0, Ev::Note(60, 100, 24)), (48, Ev::Note(62, 100, 40))])],
             &[],
         );
-        let (bgm, _, report) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (bgm, _, report) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &MusicSamples::default()).unwrap();
 
         assert_eq!(played(&bgm, "Lead"), vec![(0, 60), (48, 62)]);
         assert!(
@@ -1065,11 +1082,11 @@ mod test {
     #[test]
     fn mamar_setup_wins() {
         let v1 = midi(&[("Lead", notes(&[(0, 60)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         edit(&mut bgm, "Lead", |seq| seq.insert_after(0, Command::SubTrackVolume(20)));
         let v2 = midi(&[("Lead", notes(&[(0, 62)]))], &[]);
-        let (bgm, _, _) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (bgm, _, _) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &MusicSamples::default()).unwrap();
         let keys = bgm.import.as_ref().unwrap().track_keys.clone();
         let volumes: Vec<Command> = timeline(&bgm, &keys).unwrap()["Lead"]
             .iter()
@@ -1082,9 +1099,16 @@ mod test {
     #[test]
     fn tracks_added_and_removed() {
         let v1 = midi(&[("Lead", notes(&[(0, 60)])), ("Bass", notes(&[(0, 36)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let v2 = midi(&[("Lead", notes(&[(0, 60)])), ("Pad", notes(&[(0, 48)]))], &[]);
-        let (bgm, _, report) = reimport(&imported.bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (bgm, _, report) = reimport(
+            &imported.bgm,
+            Some(&imported.base),
+            &v2,
+            "song.mid",
+            &MusicSamples::default(),
+        )
+        .unwrap();
 
         let keys = &bgm.import.as_ref().unwrap().track_keys;
         assert!(!keys.contains(&Some("Bass".to_string())));
@@ -1096,8 +1120,15 @@ mod test {
     #[test]
     fn unchanged_file() {
         let raw = midi(&[("Lead", notes(&[(0, 60)]))], &[]);
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
-        let (_, _, report) = reimport(&imported.bgm, Some(&imported.base), &raw, "song.mid", &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
+        let (_, _, report) = reimport(
+            &imported.bgm,
+            Some(&imported.base),
+            &raw,
+            "song.mid",
+            &MusicSamples::default(),
+        )
+        .unwrap();
         assert!(report.unchanged);
     }
 
@@ -1107,7 +1138,7 @@ mod test {
             &[("Lead", notes(&[(0, 60), (96, 62), (192, 64), (288, 65)]))],
             &[(96, "Loop start"), (192, "section"), (288, "loop end")],
         );
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert_eq!(
             subsegs(&imported.bgm),
             vec!["section", "loop start", "section", "section", "loop end", "section"]
@@ -1124,14 +1155,14 @@ mod test {
     #[test]
     fn sections_made_in_mamar_are_kept() {
         let v1 = midi(&[("Lead", notes(&[(0, 60), (96, 62)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         bgm.split_variation_at(0, 96);
         let (bgm, base) = save_and_open(&bgm, &imported.base);
         assert!(base.is_some());
 
         let v2 = midi(&[("Lead", notes(&[(0, 60), (96, 63), (192, 65)]))], &[]);
-        let (bgm, _, _) = reimport(&bgm, base.as_ref(), &v2, "song.mid", &[]).unwrap();
+        let (bgm, _, _) = reimport(&bgm, base.as_ref(), &v2, "song.mid", &MusicSamples::default()).unwrap();
         assert_eq!(subsegs(&bgm), vec!["section", "section"]);
         assert_eq!(played(&bgm, "Lead"), vec![(0, 60), (96, 63), (192, 65)]);
     }
@@ -1139,7 +1170,7 @@ mod test {
     #[test]
     fn tracks_made_in_mamar_are_kept() {
         let v1 = midi(&[("Lead", notes(&[(0, 60), (48, 62)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         let Segment::Subseg { track_list, .. } = bgm.variations[0].as_ref().unwrap().segments[0] else {
             panic!()
@@ -1154,7 +1185,7 @@ mod test {
         .into();
 
         let v2 = midi(&[("Lead", notes(&[(0, 61), (48, 62)]))], &[]);
-        let (bgm, _, _) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (bgm, _, _) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &MusicSamples::default()).unwrap();
         let track = &bgm.track_lists[&track_list].tracks[5];
         assert_eq!(track.alternate_for, Some(1));
         assert!(
@@ -1169,7 +1200,7 @@ mod test {
     #[test]
     fn tracks_varying_by_mix_are_left_alone() {
         let v1 = midi(&[("Lead", notes(&[(0, 60), (48, 62)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut bgm = imported.bgm.clone();
         let Segment::Subseg { track_list, .. } = bgm.variations[0].as_ref().unwrap().segments[0] else {
             panic!()
@@ -1182,7 +1213,8 @@ mod test {
         let before = bgm.track_lists[&track_list].tracks[1].commands.clone();
 
         let v2 = midi(&[("Lead", notes(&[(0, 61), (48, 62)]))], &[]);
-        let (after, _, report) = reimport(&bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (after, _, report) =
+            reimport(&bgm, Some(&imported.base), &v2, "song.mid", &MusicSamples::default()).unwrap();
         assert_eq!(after.track_lists[&track_list].tracks[1].commands, before);
         assert!(
             report.problems.iter().any(|problem| problem.contains("proximity mix")),
@@ -1194,12 +1226,19 @@ mod test {
     #[test]
     fn markers_in_the_new_file_set_the_sections() {
         let v1 = midi(&[("Lead", notes(&[(0, 60), (96, 62)]))], &[]);
-        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&v1, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let v2 = midi(
             &[("Lead", notes(&[(0, 60), (96, 62), (192, 64)]))],
             &[(96, "loop start"), (192, "loop end")],
         );
-        let (bgm, base, _) = reimport(&imported.bgm, Some(&imported.base), &v2, "song.mid", &[]).unwrap();
+        let (bgm, base, _) = reimport(
+            &imported.bgm,
+            Some(&imported.base),
+            &v2,
+            "song.mid",
+            &MusicSamples::default(),
+        )
+        .unwrap();
         assert_eq!(
             subsegs(&bgm),
             vec!["section", "loop start", "section", "loop end", "section"]
@@ -1266,7 +1305,7 @@ mod test {
             smf.write_std(&mut bytes).unwrap();
             bytes
         };
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert_eq!(played(&imported.bgm, "ch1"), vec![(0, 60)]);
         assert_eq!(played(&imported.bgm, "ch10"), vec![(0, 36)]);
         let drums = track_index(&imported.bgm, "ch10");
@@ -1276,7 +1315,7 @@ mod test {
     #[test]
     fn rebuild_fails_cleanly_when_the_song_changed_outside_mamar() {
         let raw = midi(&[("Lead", notes(&[(0, 60), (48, 62)]))], &[]);
-        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, "song.mid", MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let mut saved = imported.bgm.clone();
         saved.import = with_patch(&imported.bgm, &imported.base);
         // Changed without updating the patch, as a recording switch left in by opening without the ROM would

@@ -9,6 +9,7 @@ use super::reimport::MidiMapping;
 use crate::bgm::*;
 use crate::id::gen_id;
 use crate::rw::*;
+use crate::sbn::bank::MusicSamples;
 
 pub fn is_midi<R: Read + Seek>(file: &mut R) -> Result<bool, std::io::Error> {
     let previous_pos = file.pos().unwrap_or_default();
@@ -22,7 +23,7 @@ pub fn is_midi<R: Read + Seek>(file: &mut R) -> Result<bool, std::io::Error> {
 }
 
 pub fn to_bgm(raw: &[u8]) -> Result<Bgm, Box<dyn Error>> {
-    Ok(import(raw, MidiMapping::default(), &[])?.bgm)
+    Ok(import(raw, MidiMapping::default(), &MusicSamples::default())?.bgm)
 }
 
 /// A song made from a MIDI file, with what [reimporting](super::reimport) needs to know about where it came from.
@@ -215,8 +216,8 @@ impl Part<'_> {
 /// Makes a song from a MIDI file, reading its programs and drum notes as `mapping` says. Markers named `section`,
 /// `loop start` and `loop end` start sections there, and a loop between `loop start` and `loop end` repeats forever.
 /// Each channel of each track becomes a track of its own, and tempo changes on any track change the song's tempo.
-/// Reading General MIDI, samples are chosen that reach each part's notes by `sample_reach`. See [general_midi_sample].
-pub fn import(raw: &[u8], mapping: MidiMapping, sample_reach: &[u8]) -> Result<MidiImport, Box<dyn Error>> {
+/// Reading General MIDI, samples are chosen that reach each part's notes, by `samples`. See [general_midi_sample].
+pub fn import(raw: &[u8], mapping: MidiMapping, samples: &MusicSamples) -> Result<MidiImport, Box<dyn Error>> {
     let smf = Smf::parse(raw)?;
     let mut bgm = Bgm::new();
 
@@ -290,7 +291,7 @@ pub fn import(raw: &[u8], mapping: MidiMapping, sample_reach: &[u8]) -> Result<M
             &fitted.part,
             is_single_track,
             mapping,
-            sample_reach,
+            samples,
             time_divisor,
             &mut bgm.instruments,
             fitted.instrument,
@@ -978,14 +979,11 @@ const GENERAL_MIDI_SAMPLES: [u8; 128] = [
 
 /// The sample, by its number in the music banks, that plays General MIDI program `program` for a part whose highest
 /// key is `highest`. That's the closest sample to the program whose recordings reach the part's notes, by
-/// `sample_reach`: the program's own, or another of its family of 8 programs, or else the sample of another program
-/// that reaches least further, so notes aren't played lower than they should be. If none reach, it's the one that
-/// reaches furthest.
-///
-/// `sample_reach` is the highest MIDI key each sample's recordings play, by the sample's number, 0 for one it doesn't
-/// know. Without it, as without a sound bank to find it in, each program plays its own sample.
-fn general_midi_sample(program: u8, highest: u8, sample_reach: &[u8]) -> u8 {
-    let reach = |sample: u8| sample_reach.get(sample as usize).copied().unwrap_or(0);
+/// [MusicSamples::reach]: the program's own, or another of its family of 8 programs, or else the sample of another
+/// program that reaches least further, so notes aren't played lower than they should be. If none reach, it's the one
+/// that reaches furthest. Without a sound bank to find the reach in, each program plays its own sample.
+fn general_midi_sample(program: u8, highest: u8, samples: &MusicSamples) -> u8 {
+    let reach = |sample: u8| samples.reach.get(sample as usize).copied().unwrap_or(0);
     let reaches = |sample: u8| reach(sample) >= highest;
     let own = GENERAL_MIDI_SAMPLES[program as usize];
     if reach(own) == 0 || reaches(own) {
@@ -1082,8 +1080,8 @@ const GENERAL_MIDI_AUX_SAMPLES: [(u8, u8); 2] = [
 ];
 
 /// The sample that plays `program`, read as `mapping` says, for a part whose highest key is `highest`. See
-/// [general_midi_sample] for `sample_reach`.
-fn sample_of(program: u8, mapping: MidiMapping, highest: u8, sample_reach: &[u8]) -> PatchAddress {
+/// [general_midi_sample] for `samples`.
+fn sample_of(program: u8, mapping: MidiMapping, highest: u8, samples: &MusicSamples) -> PatchAddress {
     if mapping == MidiMapping::GeneralMidi
         && let Some(&(_, instrument)) = GENERAL_MIDI_AUX_SAMPLES
             .iter()
@@ -1097,7 +1095,7 @@ fn sample_of(program: u8, mapping: MidiMapping, highest: u8, sample_reach: &[u8]
         };
     }
     let number = match mapping {
-        MidiMapping::GeneralMidi => general_midi_sample(program, highest, sample_reach),
+        MidiMapping::GeneralMidi => general_midi_sample(program, highest, samples),
         MidiMapping::PaperMario => program,
     };
     PatchAddress {
@@ -1179,13 +1177,13 @@ fn volume_fades(timed: &mut Vec<(usize, Command)>) {
     timed.sort_by_key(|(time, command)| (*time, matches!(command, Command::Note { .. })));
 }
 
-/// Makes a track from `part`, reading it as `mapping` says, with `sample_reach` as [general_midi_sample] has it. It
+/// Makes a track from `part`, reading it as `mapping` says, with `samples` as [general_midi_sample] has them. It
 /// plays instrument `instrument` of `instruments`, or one it adds if None.
 fn part_to_track(
     part: &Part,
     is_single_track: bool,
     mapping: MidiMapping,
-    sample_reach: &[u8],
+    samples: &MusicSamples,
     time_divisor: f32,
     instruments: &mut Vec<Instrument>,
     instrument: Option<usize>,
@@ -1223,7 +1221,7 @@ fn part_to_track(
         instruments.len() - 1
     });
     let highest = part.keys().into_iter().max().unwrap_or(0);
-    instruments[voice_idx].patch = sample_of(0, mapping, highest, sample_reach);
+    instruments[voice_idx].patch = sample_of(0, mapping, highest, samples);
     let mut set_bank_patch = false;
 
     // A note's pitch, which plays the drum General MIDI has at that key on a drum track
@@ -1295,7 +1293,7 @@ fn part_to_track(
                     put(time_cvt, Command::SegTrackTune { bend });
                 }
                 MidiMessage::ProgramChange { program } => {
-                    let patch = sample_of(program.as_int(), mapping, highest, sample_reach);
+                    let patch = sample_of(program.as_int(), mapping, highest, samples);
                     if !set_bank_patch {
                         instruments[voice_idx].patch = patch;
                         set_bank_patch = true;
@@ -1484,7 +1482,7 @@ fn convert_time(t: usize, time_divisor: f32) -> usize {
 /// An instrument for a track to play, until it chooses a program.
 fn new_instrument() -> Instrument {
     Instrument {
-        patch: sample_of(0, MidiMapping::PaperMario, 0, &[]),
+        patch: sample_of(0, MidiMapping::PaperMario, 0, &MusicSamples::default()),
         pan: 64,
         volume: INSTRUMENT_VOLUME,
         ..Default::default()
@@ -1611,7 +1609,7 @@ mod test {
             ],
         );
 
-        let general = import(&raw, MidiMapping::GeneralMidi, &[]).unwrap();
+        let general = import(&raw, MidiMapping::GeneralMidi, &MusicSamples::default()).unwrap();
         let (piano, instrument) = track(&general, "#1");
         assert!(!piano.is_drum_track);
         // Acoustic grand piano plays Acoustic Piano 1, sample 35
@@ -1624,7 +1622,7 @@ mod test {
             vec![(0, FIRST_DRUM_PITCH, 24), (24, FIRST_DRUM_PITCH + 1, 24)]
         );
 
-        let paper_mario = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let paper_mario = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let (_, instrument) = track(&paper_mario, "#1");
         assert_eq!((instrument.patch.bank, instrument.patch.instrument), (0, 0));
         let (drums, _) = track(&paper_mario, "#2");
@@ -1646,13 +1644,13 @@ mod test {
             ],
         );
 
-        let general = import(&raw, MidiMapping::GeneralMidi, &[]).unwrap();
+        let general = import(&raw, MidiMapping::GeneralMidi, &MusicSamples::default()).unwrap();
         let (_, instrument) = track(&general, "#1");
         assert_eq!(instrument.patch.bank_set, BankSetIndex::Aux);
         assert_eq!((instrument.patch.bank, instrument.patch.instrument), (0, 9));
         assert_eq!(general.bgm.aux_banks, vec!["PS11".to_string()]);
 
-        let paper_mario = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let paper_mario = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let (_, instrument) = track(&paper_mario, "#1");
         assert_eq!(instrument.patch.bank_set, BankSetIndex::Music);
         assert!(paper_mario.bgm.aux_banks.is_empty());
@@ -1667,7 +1665,7 @@ mod test {
                 vec![(0, note_on(0, 60)), (24, note_on(0, 60)), (48, note_off(0, 60))],
             ],
         );
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let (lead, _) = track(&imported, "#1");
         assert_eq!(notes(lead), vec![(0, pitch_of(60), 24), (24, pitch_of(60), 24)]);
     }
@@ -1685,7 +1683,7 @@ mod test {
                 ],
             ],
         );
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert_eq!(notes(track(&imported, "#0").0), vec![(0, pitch_of(60), 48)]);
         assert_eq!(notes(track(&imported, "#1").0), vec![(0, pitch_of(64), 48)]);
         let master = &imported.bgm.track_lists.values().next().unwrap().tracks[0];
@@ -1713,7 +1711,7 @@ mod test {
                 ],
             ],
         );
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert_eq!(notes(track(&imported, "#1").0).len(), 2);
         assert_eq!(notes(track(&imported, "#1/ch2").0), vec![(0, pitch_of(40), 48)]);
     }
@@ -1724,7 +1722,7 @@ mod test {
         for _ in 0..17 {
             tracks.push(vec![(0, note_on(0, 60)), (48, note_off(0, 60))]);
         }
-        let imported = import(&midi(48, tracks), MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&midi(48, tracks), MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let track_list = imported.bgm.track_lists.values().next().unwrap();
         let with_notes = track_list
             .tracks
@@ -1760,7 +1758,7 @@ mod test {
                 ],
             ],
         );
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let (lead, instrument) = track(&imported, "#1");
         // The channel volume, which the track starts with, so its instrument has it, and that with its expression
         // later, scaled alike to play as loud as vanilla songs do
@@ -1796,7 +1794,12 @@ mod test {
         let mut events = vec![(0, note_on(0, 48)), (24, note_off(0, 48))];
         events.extend(tune(48, 80));
         events.extend(tune(48 + 32 * 48, 110));
-        let imported = import(&midi(48, vec![vec![], events]), MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(
+            &midi(48, vec![vec![], events]),
+            MidiMapping::PaperMario,
+            &MusicSamples::default(),
+        )
+        .unwrap();
 
         let bgm = &imported.bgm;
         let segments = &bgm.variations[0].as_ref().unwrap().segments;
@@ -1830,7 +1833,7 @@ mod test {
             .collect();
         events.extend([(0, note_on(0, 60)), (192, note_off(0, 60))]);
         let raw = midi(48, vec![vec![], events]);
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let (lead, _) = track(&imported, "#1");
         let volumes: Vec<(usize, &Command)> = lead
             .commands
@@ -1889,7 +1892,7 @@ mod test {
                 ],
             ],
         );
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let (lead, instrument) = track(&imported, "#1");
         let start: Vec<Command> = lead
             .commands
@@ -1916,7 +1919,7 @@ mod test {
                 ],
             ],
         );
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert_eq!(notes(track(&imported, "#1").0), vec![(0, pitch_of(107), 48)]);
         assert_eq!(imported.warnings.len(), 1);
     }
@@ -1940,7 +1943,7 @@ mod test {
         events.push((section + 48, note_off(0, 60)));
         let marker = TrackEventKind::Meta(MetaMessage::Marker(b"section"));
         let raw = midi(48, vec![vec![(section, marker)], events]);
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         let encoded = imported.bgm.as_bytes().unwrap();
         let decoded = Bgm::from_bytes(&encoded).unwrap();
         assert_eq!(decoded.track_lists.len(), 2);
@@ -1951,7 +1954,7 @@ mod test {
     #[test]
     fn notes_shorter_than_a_tick_last_one() {
         let raw = midi(480, vec![vec![], vec![(0, note_on(0, 60)), (1, note_off(0, 60))]]);
-        let imported = import(&raw, MidiMapping::PaperMario, &[]).unwrap();
+        let imported = import(&raw, MidiMapping::PaperMario, &MusicSamples::default()).unwrap();
         assert_eq!(notes(track(&imported, "#1").0), vec![(0, pitch_of(60), 1)]);
     }
 
@@ -2008,9 +2011,11 @@ mod test {
                 ],
             ],
         );
-        assert!(master_volume(&import(&loud, MidiMapping::PaperMario, &[]).unwrap()) < MASTER_VOLUME);
+        assert!(
+            master_volume(&import(&loud, MidiMapping::PaperMario, &MusicSamples::default()).unwrap()) < MASTER_VOLUME
+        );
         assert_eq!(
-            master_volume(&import(&quiet, MidiMapping::PaperMario, &[]).unwrap()),
+            master_volume(&import(&quiet, MidiMapping::PaperMario, &MusicSamples::default()).unwrap()),
             127
         );
     }

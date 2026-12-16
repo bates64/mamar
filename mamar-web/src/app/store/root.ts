@@ -1,5 +1,5 @@
 import { FileWithHandle } from "browser-fs-access"
-import { Bgm, MidiMapping } from "pm64-typegen"
+import { Bgm, MidiMapping, MusicSamples } from "pm64-typegen"
 
 import { DEFAULT_LOCATION, DEFAULT_SNAP, Doc, DocAction, docReducer } from "./doc"
 
@@ -106,22 +106,22 @@ export function isMidi(data: Uint8Array): boolean {
  *
  * A MIDI file is linked to the song made from it, so it can be reimported; `importBase` is its import. A song saved
  * since has that import rebuilt, once its recording switches are out. Its programs and drum notes are read as `mapping`
- * says, which is Paper Mario numbers unless given, as Mamar read them before it read General MIDI, choosing samples
- * that reach its notes by `sampleReach`, from doc/pitchLimit.
+ * says, which is Paper Mario numbers unless given, as Mamar read them before it read General MIDI, choosing how its
+ * parts play by `samples`, from util/importMidi.
  */
 export function decode(
     data: Uint8Array,
     sbn: ArrayBuffer | null | undefined,
     name?: string,
     mapping: MidiMapping = "PaperMario",
-    sampleReach?: Uint8Array,
+    samples?: MusicSamples,
 ): { bgm: Bgm, importBase?: Uint8Array } {
     const midi = isMidi(data)
 
     let bgm: Bgm | string
     let importBase: Uint8Array | undefined
     if (midi) {
-        const imported: { bgm: Bgm, base: Uint8Array, warnings: string[] } | string = Bridge.midi_import(data, name ?? "", mapping, sampleReach ?? new Uint8Array())
+        const imported: { bgm: Bgm, base: Uint8Array, warnings: string[] } | string = Bridge.midi_import(data, name ?? "", mapping, samples ?? { reach: [] })
         if (typeof imported === "string") {
             throw new Error(imported)
         }
@@ -155,15 +155,15 @@ export function decode(
     return { bgm, importBase }
 }
 
-/** Opens `file`, reading a MIDI file as `mapping` and `sampleReach` say. See {@link decode}. */
+/** Opens `file`, reading a MIDI file as `mapping` and `samples` say. See {@link decode}. */
 export async function openFile(
     file: FileWithHandle,
     sbn?: ArrayBuffer | null,
     mapping?: MidiMapping,
-    sampleReach?: Uint8Array,
+    samples?: MusicSamples,
 ): Promise<RootAction> {
     const data = new Uint8Array(await file.arrayBuffer())
-    const decoded = decode(data, sbn, file.name, mapping, sampleReach)
+    const decoded = decode(data, sbn, file.name, mapping, samples)
     // A song made from a MIDI file remembers it, so it can be reimported in one click
     const link = decoded.bgm.import
     if (link && file.handle && isMidi(data)) {
