@@ -1377,7 +1377,7 @@ impl<'a> Iterator for TimeGroupIter<'a> {
                 // self.seq past all of the elements returned.
                 //
                 // See https://stackoverflow.com/questions/31374051
-                while self.seq.peek().map_or(false, |(t, _)| *t == time) {
+                while self.seq.peek().is_some_and(|(t, _)| *t == time) {
                     // Consume the peeked element
                     self.seq.next();
                 }

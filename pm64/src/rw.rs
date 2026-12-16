@@ -61,8 +61,8 @@ impl<R: Read> ReadExt for R {
     }
 
     fn read_cstring(&mut self, max_len: u64) -> Result<String> {
-        let buffer: Result<Vec<u8>> = self.take(max_len).bytes().collect();
-        let mut buffer = buffer?;
+        let mut buffer = Vec::new();
+        self.take(max_len).read_to_end(&mut buffer)?;
 
         // Resize `buffer` up to - but not including - its null terminator (if any)
         let mut i = 0;
@@ -175,7 +175,7 @@ pub fn align(value: u32, n: u32) -> u32 {
         return value;
     }
 
-    if value % n == 0 {
+    if value.is_multiple_of(n) {
         value.max(n)
     } else {
         value + (n - value % n)

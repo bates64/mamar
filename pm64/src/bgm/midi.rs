@@ -289,13 +289,12 @@ pub fn import(raw: &[u8], mapping: MidiMapping, samples: &MusicSamples) -> Resul
     track_keys[0] = Some("master".to_string());
     for (index, fitted) in parts.iter().enumerate() {
         track_list.tracks[index + 1] = part_to_track(
-            &fitted.part,
+            fitted,
             is_single_track,
             mapping,
             samples,
             time_divisor,
             &mut bgm.instruments,
-            fitted.instrument,
             &mut warnings,
         );
         track_list.tracks[index + 1]
@@ -1260,16 +1259,15 @@ fn volume_fades(timed: &mut Vec<(usize, Command)>) {
     timed.sort_by_key(|(time, command)| (*time, matches!(command, Command::Note { .. })));
 }
 
-/// Makes a track from `part`, reading it as `mapping` says, with `samples` as [general_midi_sample] has them. It
-/// plays instrument `instrument` of `instruments`, or one it adds if None.
+/// Makes a track from `fitted`'s part, reading it as `mapping` says, with `samples` as [general_midi_sample] has them.
+/// It plays the fitted part's instrument of `instruments`, or one it adds if it has none.
 fn part_to_track(
-    part: &Part,
+    fitted: &Fitted,
     is_single_track: bool,
     mapping: MidiMapping,
     samples: &MusicSamples,
     time_divisor: f32,
     instruments: &mut Vec<Instrument>,
-    instrument: Option<usize>,
     warnings: &mut Vec<String>,
 ) -> Track {
     /// A note that has started and not yet ended
@@ -1287,6 +1285,7 @@ fn part_to_track(
         ParameterLSBSet,
     }
 
+    let part = &fitted.part;
     let is_drum_track = part.is_drums(is_single_track, mapping);
 
     let mut track = Track {
@@ -1299,7 +1298,7 @@ fn part_to_track(
         pos: None,
     };
 
-    let voice_idx = instrument.unwrap_or_else(|| {
+    let voice_idx = fitted.instrument.unwrap_or_else(|| {
         instruments.push(new_instrument());
         instruments.len() - 1
     });

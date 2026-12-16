@@ -563,12 +563,13 @@ pub struct PatchAddress {
     pub envelope: u8,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, TypeDef)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, TypeDef)]
 pub enum BankSetIndex {
     /// Extra banks loaded at request of BGM file
     Aux,
     Set2,
     /// Used only for au_reset_drum_entry/au_reset_instrument_entry
+    #[default]
     Default,
     /// Where standard music instruments are stored
     Music,
@@ -577,12 +578,6 @@ pub enum BankSetIndex {
     Set6,
     /// Same as Aux
     AuxCopy,
-}
-
-impl Default for BankSetIndex {
-    fn default() -> Self {
-        BankSetIndex::Default
-    }
 }
 
 impl TryFrom<u8> for BankSetIndex {
@@ -603,9 +598,9 @@ impl TryFrom<u8> for BankSetIndex {
     }
 }
 
-impl Into<u8> for BankSetIndex {
-    fn into(self) -> u8 {
-        match self {
+impl From<BankSetIndex> for u8 {
+    fn from(bank_set: BankSetIndex) -> u8 {
+        match bank_set {
             BankSetIndex::Aux => 0,
             BankSetIndex::Set2 => 1,
             BankSetIndex::Default => 2,
