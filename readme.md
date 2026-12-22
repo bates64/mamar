@@ -1,11 +1,10 @@
-[![Mamar](mamar-web/src/logotype.svg)](https://mamar.bates64.com)
+[![Mamar](mamar-web/src/logotype.svg)](https://mamar.starhaven.dev)
 
-[![](https://img.shields.io/github/actions/workflow/status/bates64/mamar/test.yml?branch=main)](https://github.com/bates64/mamar/actions)
 [![](https://img.shields.io/discord/279322074412089344?color=%237289DA&logo=discord&logoColor=ffffff)](https://discord.gg/qWSxcTjktv)
 
 Paper Mario music editor.
 
-[Website](https://mamar.bates64.com) - [Open in your browser](https://mamar.bates64.com/app/) - [Changelog](/changelog.md)
+[Website](https://mamar.starhaven.dev) - [Open in your browser](https://mamar.starhaven.dev/app/) - [Changelog](/changelog.md)
 
 ![Screenshot](mamar-web/src/screenshot.png)
 
@@ -14,7 +13,7 @@ Paper Mario music editor.
 Architecture
 ============
 
-Mamar is a web app comprised of [a React frontend](/mamar-web), [Rust](/pm64) [supporting](/mamar-wasm-bridge) [libraries](/pm64-typegen) compiled to WebAssembly, and [the game's audio engine](/mamar-audio) from [papermario-dx](https://github.com/bates64/papermario-dx), also compiled to WebAssembly. The names of the game's sounds come from [Star Rod Classic](https://github.com/z64a/star-rod-classic)'s list of them. The whole thing is client-side only i.e. you can serve it with a simple static file server (the live site uses [Vercel](https://vercel.com/) for deployments).
+Mamar is a web app comprised of [a React frontend](/mamar-web), [Rust](/pm64) [supporting](/mamar-wasm-bridge) [libraries](/pm64-typegen) compiled to WebAssembly, and [the game's audio engine](/mamar-audio) from [papermario-dx](https://tangled.org/starhaven.dev/papermario-dx), also compiled to WebAssembly. The names of the game's sounds come from [Star Rod Classic](https://github.com/z64a/star-rod-classic)'s list of them. The whole thing is client-side only i.e. you can serve it with a simple static file server.
 
 Why are some parts Rust? Mamar used to be a desktop application written entirely in Rust! It's also a more suitable language for the kind of encoding/decoding of binary data that Mamar needs to do.
 
@@ -76,7 +75,7 @@ Enter the Nix devshell (`nix develop`), or make sure you have:
 - [Rust](https://rust-lang.org/tools/install)
 - [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/)
 - clang and lld, version 18 or later
-- a [papermario-dx](https://github.com/bates64/papermario-dx) clone
+- a [papermario-dx](https://tangled.org/starhaven.dev/papermario-dx) clone
 
 Then run:
 
@@ -86,10 +85,11 @@ Then run:
 Deployment
 ==========
 
-To release a new version:
-1. Bump the version in `mamar-web`'s `package.json`
-2. Update the changelog
-3. Push with tag
+Pushing to `main` deploys Mamar. The Star Haven server checks for new commits every 15 minutes, builds the site with `nix build .#site`, and serves it at [mamar.starhaven.dev](https://mamar.starhaven.dev). It doesn't wait for CI, so run `nix flake check` before you push.
+
+For each push to `main`, CI also builds `mamar-editor`, the editor as a React component, and uploads it to `https://fsn1.your-objectstorage.com/starhaven/mamar/editor/mamar-editor-<commit>.tgz`, where `<commit>` is the first seven characters of the commit's hash. To use it in another project, add that URL as a dependency.
+
+[Mamar on GitHub](https://github.com/bates64/mamar) is a mirror. CI overwrites it on every push.
 
 Contributing
 ============
