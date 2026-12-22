@@ -100,7 +100,7 @@ export default function BgmFromSbnPicker() {
                 primaryActionLabel="OK"
             >
                 Failed to decode the BGM.<br />
-                If this is an unmodified ROM, please <Link><a href="https://github.com/nanaian/mamar/issues/new">report this as a bug</a></Link>.
+                If this is an unmodified ROM, please <Link><a href="https://tangled.org/starhaven.dev/mamar/issues/new">report this as a bug</a></Link>.
                 <pre>{loadError.message}</pre>
             </AlertDialog>}
         </DialogContainer>

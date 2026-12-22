@@ -1,0 +1,42 @@
+# Checks each pull request to main, and main itself, with the flake's checks,
+# and that the website and mamar-editor build.
+
+when:
+  - event: ["push", "pull_request"]
+    branch: ["main"]
+
+engine: nixery
+
+dependencies:
+  nixpkgs:
+    - nix
+    - bash
+    - git
+    - coreutils
+
+steps:
+  - name: "Configure Nix"
+    command: |
+      cat >> /etc/nix/nix.conf <<EOF
+      experimental-features = nix-command flakes
+      EOF
+
+  - name: "Check formatting"
+    command: |
+      nix build -L --no-link ".#checks.$(nix config show system).rustfmt"
+
+  - name: "Run the tests"
+    command: |
+      nix build -L --no-link ".#checks.$(nix config show system).tests"
+
+  - name: "Run Clippy"
+    command: |
+      nix build -L --no-link ".#checks.$(nix config show system).clippy"
+
+  - name: "Check types and lint"
+    command: |
+      nix build -L --no-link ".#checks.$(nix config show system).lint"
+
+  - name: "Build the website and mamar-editor"
+    command: |
+      nix build -L --no-link .#site .#editor

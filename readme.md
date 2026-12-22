@@ -94,7 +94,7 @@ To release a new version:
 Contributing
 ============
 
-If you interested in contributing to Mamar, great! Check out the [open issues](https://github.com/bates64/mamar/issues) for something to do. If you have any questions, feel free to ask in [the `#mamar` channel](https://discord.gg/qWSxcTjktv). I'm also happy to help out people who are new to React or Rust but still want to contribute.
+If you interested in contributing to Mamar, great! Check out the open issues [on Tangled](https://tangled.org/starhaven.dev/mamar/issues) and [on GitHub](https://github.com/bates64/mamar/issues), which has the older ones, for something to do. If you have any questions, feel free to ask in [the `#mamar` channel](https://discord.gg/qWSxcTjktv). I'm also happy to help out people who are new to React or Rust but still want to contribute.
 
 License
 =======

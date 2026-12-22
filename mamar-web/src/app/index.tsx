@@ -25,7 +25,7 @@ class ErrorBoundary extends React.Component {
                 <div>
                     <h1>Something went wrong.</h1>
                     <p>
-                        An error occurred loading Mamar. If you think this is a bug, <a href="https://github.com/nanaian/mamar/issues/new">please report it</a>.
+                        An error occurred loading Mamar. If you think this is a bug, <a href="https://tangled.org/starhaven.dev/mamar/issues/new">please report it</a>.
                     </p>
                     <p className="error-details">
                         {errorMessage}
