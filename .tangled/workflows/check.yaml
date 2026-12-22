@@ -1,5 +1,9 @@
 # Checks each pull request to main, and main itself, with the flake's checks,
-# and that the website and mamar-editor build.
+# and that the website and mamar-editor build. For main, it then publishes
+# mamar-editor to S3, where Diorama64 installs it from.
+#
+# Publishing needs the bucket's credentials, stored as the AWS_ACCESS_KEY_ID
+# and AWS_SECRET_ACCESS_KEY pipeline secrets.
 
 when:
   - event: ["push", "pull_request"]
@@ -13,6 +17,7 @@ dependencies:
     - bash
     - git
     - coreutils
+    - awscli2
 
 steps:
   - name: "Configure Nix"
@@ -40,3 +45,19 @@ steps:
   - name: "Build the website and mamar-editor"
     command: |
       nix build -L --no-link .#site .#editor
+
+  - name: "Publish mamar-editor"
+    # Skips itself in forks, which don't have the bucket's credentials. A
+    # commit's tarball is never replaced, as lockfiles pin its hash.
+    command: |
+      [ "$TANGLED_PIPELINE_KIND" = push ] || exit 0
+      [ "${TANGLED_REPO_REPO_DID:-}" = did:plc:wdrk54zihvancehtmdchchya ] || exit 0
+      set -euo pipefail
+      export AWS_ENDPOINT_URL=https://fsn1.your-objectstorage.com
+      key="mamar/editor/mamar-editor-$(git rev-parse --short=7 HEAD).tgz"
+      if aws s3api head-object --bucket starhaven --key "$key" >/dev/null 2>&1; then
+        echo "$key is already published"
+        exit 0
+      fi
+      aws s3 cp "$(nix build --no-link --print-out-paths .#editor)" "s3://starhaven/$key"
+      echo "Published $AWS_ENDPOINT_URL/starhaven/$key"
