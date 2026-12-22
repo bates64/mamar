@@ -54,10 +54,26 @@ let
     hash = "sha256-IH03ZxAHMJ4QV/UBV+t5MuhJYcob2mJs/HZgbRLi7Cw=";
   };
 
+  # Uses clang without nixpkgs' wrapper, which on ARM adds a -march option that WebAssembly doesn't support.
+  audio = stdenvNoCC.mkDerivation {
+    name = "mamar-audio";
+    src = source ../mamar-audio;
+    nativeBuildInputs = [
+      llvmPackages.clang-unwrapped
+      lld
+    ];
+    buildPhase = ''
+      ln -s ${papermario-dx} papermario-dx
+      DX_DIR=papermario-dx sh mamar-audio/build.sh
+    '';
+    installPhase = "install -Dt $out mamar-audio/build/mamar_audio.wasm";
+    dontFixup = true;
+  };
+
   # What the TypeScript imports that's built from Rust and C, at the paths it imports it from.
   generated = stdenvNoCC.mkDerivation {
     name = "mamar-generated";
-    src = source (lib.fileset.union rustSources ../mamar-audio);
+    src = source rustSources;
     inherit cargoDeps;
     nativeBuildInputs = [
       rustPlatform.cargoSetupHook
@@ -73,15 +89,13 @@ let
       export HOME=$TMPDIR
       (cd mamar-wasm-bridge && wasm-pack build --mode no-install -t web --out-dir pkg)
       (cd pm64-typegen && cargo run)
-      ln -s ${papermario-dx} papermario-dx
-      DX_DIR=papermario-dx sh mamar-audio/build.sh
       runHook postBuild
     '';
     installPhase = ''
       mkdir -p $out/mamar-wasm-bridge $out/pm64-typegen $out/mamar-audio/build
       cp -r mamar-wasm-bridge/pkg $out/mamar-wasm-bridge
       cp pm64-typegen/pm64.d.ts $out/pm64-typegen
-      cp mamar-audio/build/mamar_audio.wasm $out/mamar-audio/build
+      cp ${audio}/mamar_audio.wasm $out/mamar-audio/build
     '';
     dontFixup = true;
   };
