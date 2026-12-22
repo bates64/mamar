@@ -1,8 +1,0 @@
-{
-    "git": {
-        "deploymentEnabled": false
-    },
-    "installCommand": "yarn install --frozen-lockfile",
-    "buildCommand": "yarn workspace mamar-web build",
-    "outputDirectory": "mamar-web/dist"
-}

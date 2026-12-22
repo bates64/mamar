@@ -2,6 +2,5 @@
 *.log
 node_modules
 .parcel-cache
-.vercel
 .direnv
 /mamar-editor/dist

@@ -1,10 +1,11 @@
 {
   "name": "mamar-editor",
-  "version": "0.4.4",
+  "version": "0.0.0",
   "description": "Paper Mario music editor as a React component",
-  "repository": "https://github.com/bates64/mamar",
+  "repository": "https://tangled.org/starhaven.dev/mamar",
   "author": "Alex Bates <alex@bates64.com>",
   "license": "0BSD",
+  "private": true,
   "type": "module",
   "main": "./dist/mamar-editor.js",
   "types": "./dist/types/lib.d.ts",
@@ -19,8 +20,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "yarn --cwd ../mamar-web wasm:build && vite build && tsc -p tsconfig.json",
-    "prepublishOnly": "yarn build"
+    "build": "yarn --cwd ../mamar-web wasm:build && vite build && tsc -p tsconfig.json"
   },
   "peerDependencies": {
     "react": "^18.2.0",

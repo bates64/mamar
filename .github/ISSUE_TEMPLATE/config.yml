@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a bug or request a feature
+    url: https://tangled.org/starhaven.dev/mamar/issues/new
+    about: Mamar is developed on Tangled. This repository is a mirror.
