@@ -3,7 +3,9 @@
 # mamar-editor to S3, where Diorama64 installs it from.
 #
 # Publishing needs the bucket's credentials, stored as the AWS_ACCESS_KEY_ID
-# and AWS_SECRET_ACCESS_KEY pipeline secrets.
+# and AWS_SECRET_ACCESS_KEY pipeline secrets. ATTIC_TOKEN is a token for the
+# spindle's mamar Nix cache, so that only what changed is built. Pull requests
+# from forks don't get it, and build everything.
 
 when:
   - event: ["push", "pull_request"]
@@ -18,6 +20,8 @@ dependencies:
     - git
     - coreutils
     - awscli2
+    - attic-client
+    - gnugrep
 
 steps:
   - name: "Configure Nix"
@@ -25,6 +29,12 @@ steps:
       cat >> /etc/nix/nix.conf <<EOF
       experimental-features = nix-command flakes
       EOF
+      if [ -n "${ATTIC_TOKEN:-}" ]; then
+        cat >> /etc/nix/nix.conf <<EOF
+      extra-substituters = https://spindle:${ATTIC_TOKEN}@spindle-nix-cache.starhaven.dev/mamar?priority=1
+      extra-trusted-public-keys = mamar:P9i0lYhsC5Wq9Bl2D5ISQadEyKUI3BpRVv32tx3IMSc=
+      EOF
+      fi
 
   - name: "Check formatting"
     command: |
@@ -45,6 +55,15 @@ steps:
   - name: "Build the website and mamar-editor"
     command: |
       nix build -L --no-link .#site .#editor
+
+  - name: "Push to the Nix cache"
+    # Leaves out the flake's inputs, which Nix fetches before it asks a cache.
+    # Attic skips what cache.nixos.org has.
+    command: |
+      [ -n "${ATTIC_TOKEN:-}" ] || exit 0
+      set -euo pipefail
+      attic login spindle https://spindle-nix-cache.starhaven.dev "$ATTIC_TOKEN"
+      nix path-info --all | grep -vE '(\.drv|-source)$' | attic push --stdin spindle:mamar
 
   - name: "Publish mamar-editor"
     # Skips itself in forks, which don't have the bucket's credentials. A
